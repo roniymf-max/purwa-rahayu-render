@@ -1,0 +1,173 @@
+name: Finish Ep15 (Missing 5 Shards -> 20 Mini-Shards + Assemble)
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  render_missing:
+    name: "Ep15 mini-shard ${{ matrix.mini }}/20"
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        mini: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - name: Checkout bundles
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install uv + Python 3.13 + bpy 5.3.0
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          uv venv --python 3.13 /tmp/bpy-venv
+          uv pip install --python /tmp/bpy-venv/bin/python bpy==5.3.0 numpy pillow soundfile
+
+      - name: Unpack Ep15 workspace
+        run: |
+          mkdir -p /tmp/claude-0/ep15
+          tar -xzf bundles/ep15-src.tar.gz -C /tmp/claude-0/ep15
+          cat bundles/assets-blend.tar.gz.part_* | tar -xz -C /tmp/claude-0/ep15
+          rm -rf bundles
+
+      - name: Render mini-shard (~46 frames)
+        env:
+          MINI: ${{ matrix.mini }}
+        run: |
+          set -e
+          cd /tmp/claude-0/ep15
+          D=/tmp/claude-0/ep15/frames15
+          mkdir -p "$D"
+          FRAMES=$(/tmp/bpy-venv/bin/python -c "
+          import json
+          nf = int(json.load(open('audio/tl.json'))['total'] * 24)
+          chunk = (nf + 19) // 20
+          missing = []
+          for s in (2, 4, 6, 7, 8):
+              missing.extend(range(s * chunk, min(nf, (s + 1) * chunk)))
+          mini = int('$MINI')
+          mc = (len(missing) + 19) // 20
+          sub = missing[mini * mc : (mini + 1) * mc]
+          print(' '.join(map(str, sub)))
+          ")
+          echo "=== Ep15 mini-shard ${MINI}/20: $(echo $FRAMES | wc -w) frames ==="
+          for attempt in $(seq 1 10); do
+            L=$(/tmp/bpy-venv/bin/python -c "
+          import os
+          want = [int(x) for x in '$FRAMES'.split()]
+          have = {int(f[1:6]) for f in os.listdir('$D') if f.endswith('.png') and 'tmp' not in f}
+          m = [i for i in want if i not in have]
+          print(','.join(map(str, m[:40])) or 'DONE')
+          ")
+            if [ "$L" = "DONE" ]; then
+              echo "=== Mini-shard ${MINI} COMPLETE ==="
+              break
+            fi
+            echo "--- Batch ${attempt}: frames ${L} ---"
+            ADAPT=0.03 BOUNCES=5 FIX=1 FPS=24 THREADS=4 GRASS=130 \
+              /tmp/bpy-venv/bin/python ep15.py -- "$D" "list:${L}" 16 90 2>&1 \
+              | grep --line-buffered -E "FRAME|Error|Traceback" || true
+          done
+          COUNT=$(ls "$D"/f*.png 2>/dev/null | wc -l)
+          EXPECTED=$(echo $FRAMES | wc -w)
+          echo "Rendered $COUNT / $EXPECTED frames"
+          test "$COUNT" -eq "$EXPECTED"
+
+      - name: Pack mini-shard frames
+        env:
+          MINI: ${{ matrix.mini }}
+        run: |
+          mkdir -p /tmp/shard-out
+          tar -cf /tmp/shard-out/mini-${MINI}.tar -C /tmp/claude-0/ep15/frames15 .
+          ls -lh /tmp/shard-out/mini-${MINI}.tar
+
+      - name: Upload mini-shard artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames-ep15-mini-${{ matrix.mini }}
+          path: /tmp/shard-out/mini-${{ matrix.mini }}.tar
+          retention-days: 7
+
+  assemble:
+    name: "Assemble & Grade Ep15 MP4"
+    needs: render_missing
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout bundles
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Unpack Ep15 source
+        run: |
+          mkdir -p /tmp/claude-0/ep15/frames15
+          tar -xzf bundles/ep15-src.tar.gz -C /tmp/claude-0/ep15
+          rm -rf bundles
+
+      - name: Download 15 previously completed shards from run 50738442492
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/old-shards
+          gh run download 50738442492 -R ${{ github.repository }} --dir /tmp/old-shards
+          find /tmp/old-shards -name "*.tar" -exec sh -c 'tar -xf "$1" -C /tmp/claude-0/ep15/frames15 && rm -f "$1"' _ {} \;
+          rm -rf /tmp/old-shards
+          echo "After old shards: $(ls /tmp/claude-0/ep15/frames15/f*.png | wc -l) frames"
+
+      - name: Download 20 new mini-shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: frames-ep15-mini-*
+          merge-multiple: true
+          path: /tmp/new-shards
+
+      - name: Extract new frames and verify all 3648 frames
+        run: |
+          set -e
+          for t in /tmp/new-shards/mini-*.tar; do
+            tar -xf "$t" -C /tmp/claude-0/ep15/frames15
+            rm -f "$t"
+          done
+          NF=$(python3 -c "import json; print(int(json.load(open('/tmp/claude-0/ep15/audio/tl.json'))['total']*24))")
+          COUNT=$(ls /tmp/claude-0/ep15/frames15/f*.png | wc -l)
+          echo "Verified frames: $COUNT / $NF"
+          test "$COUNT" -eq "$NF"
+
+      - name: Install ffmpeg & Playwright overlay deps
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          cd /tmp/claude-0/ep15/comp
+          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund playwright@1
+          which google-chrome || which chromium-browser
+
+      - name: Grade, Composite Overlays, Mix Audio & Encode MP4
+        run: |
+          set -e
+          export CHROME=$(which google-chrome || which chromium-browser)
+          bash /tmp/claude-0/ep15/finish15.sh
+          ls -lh /tmp/claude-0/ep15/out/*.mp4
+
+      - name: Upload Final Ep15 MP4 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Desa-Purwa-Rahayu-Ep15-Final
+          path: /tmp/claude-0/ep15/out/*.mp4
+          retention-days: 30
+
+      - name: Publish Final Ep15 MP4 to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          MP4=$(ls /tmp/claude-0/ep15/out/*.mp4 | head -n 1)
+          gh release create "ep15-final" "$MP4" \
+            --title "Desa Purwa Rahayu Episode 15: Judi Online Masuk Desa (Final Upgraded)" \
+            --notes "Rendered at 90% 16 samples with upgraded look-dev (skin SSS/pores, eye catchlights, woven cloth, AO, expressive micro-acting, filmic grading)." \
+            --clobber || gh release upload "ep15-final" "$MP4" --clobber
