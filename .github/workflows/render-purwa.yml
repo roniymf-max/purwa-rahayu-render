@@ -1,0 +1,199 @@
+name: Render Desa Purwa Rahayu (Parallel)
+
+on:
+  workflow_dispatch:
+    inputs:
+      episode:
+        description: "Episode number (15 or 16)"
+        required: true
+        default: "15"
+        type: choice
+        options:
+          - "15"
+          - "16"
+      samples:
+        description: "Cycles samples (default 16)"
+        required: true
+        default: "16"
+      pct:
+        description: "Resolution percentage (default 90)"
+        required: true
+        default: "90"
+      grass:
+        description: "Grass density (default 130)"
+        required: true
+        default: "130"
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    name: "Ep${{ inputs.episode }} shard ${{ matrix.shard }}/20"
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - name: Checkout bundles
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install uv + Python 3.13 + bpy 5.3.0
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          uv venv --python 3.13 /tmp/bpy-venv
+          uv pip install --python /tmp/bpy-venv/bin/python bpy==5.3.0 numpy pillow soundfile
+          /tmp/bpy-venv/bin/python -c "import bpy; print('bpy:', bpy.app.version_string)"
+
+      - name: Unpack episode workspace
+        env:
+          EP: ${{ inputs.episode }}
+        run: |
+          mkdir -p /tmp/claude-0/ep${EP}
+          tar -xzf bundles/ep${EP}-src.tar.gz -C /tmp/claude-0/ep${EP}
+          cat bundles/assets-blend.tar.gz.part_* | tar -xz -C /tmp/claude-0/ep${EP}
+          # Free disk space from checked-out bundles
+          rm -rf bundles
+          ls -la /tmp/claude-0/ep${EP}/assets
+
+      - name: Render shard frames (40 frames/process)
+        env:
+          EP: ${{ inputs.episode }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: "20"
+          SAMP: ${{ inputs.samples }}
+          PCT: ${{ inputs.pct }}
+          GRASS: ${{ inputs.grass }}
+        run: |
+          set -e
+          cd /tmp/claude-0/ep${EP}
+          D=/tmp/claude-0/ep${EP}/frames${EP}
+          mkdir -p "$D"
+          NF=$(/tmp/bpy-venv/bin/python -c "import json; print(int(json.load(open('audio/tl.json'))['total']*24))")
+          read A B <<< $(/tmp/bpy-venv/bin/python -c "
+          nf, s, n = $NF, $SHARD, $SHARDS
+          chunk = (nf + n - 1) // n
+          a = s * chunk
+          b = min(nf, (s + 1) * chunk)
+          print(a, b)
+          ")
+          echo "=== Rendering Ep${EP} shard ${SHARD}/${SHARDS}: frames ${A}..$((B-1)) (total NF=${NF}) ==="
+          for attempt in $(seq 1 30); do
+            L=$(/tmp/bpy-venv/bin/python -c "
+          import os
+          s = {int(f[1:6]) for f in os.listdir('$D') if f.endswith('.png') and 'tmp' not in f}
+          m = [i for i in range($A, $B) if i not in s]
+          print(','.join(map(str, m[:40])) or 'DONE')
+          ")
+            if [ "$L" = "DONE" ]; then
+              echo "=== Shard ${SHARD} COMPLETE ==="
+              break
+            fi
+            echo "--- Batch ${attempt}: frames ${L} ---"
+            ADAPT=0.03 BOUNCES=5 FIX=1 FPS=24 THREADS=4 GRASS=${GRASS} \
+              /tmp/bpy-venv/bin/python ep${EP}.py -- "$D" "list:${L}" "${SAMP}" "${PCT}" 2>&1 \
+              | grep --line-buffered -E "FRAME|Error|Traceback" || true
+          done
+          COUNT=$(ls "$D"/f*.png 2>/dev/null | wc -l)
+          EXPECTED=$((B - A))
+          echo "Rendered $COUNT / $EXPECTED frames"
+          test "$COUNT" -eq "$EXPECTED"
+
+      - name: Pack shard frames
+        env:
+          EP: ${{ inputs.episode }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p /tmp/shard-out
+          tar -cf /tmp/shard-out/shard-${SHARD}.tar -C /tmp/claude-0/ep${EP}/frames${EP} .
+          ls -lh /tmp/shard-out/shard-${SHARD}.tar
+
+      - name: Upload shard artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames-ep${{ inputs.episode }}-shard-${{ matrix.shard }}
+          path: /tmp/shard-out/shard-${{ matrix.shard }}.tar
+          retention-days: 7
+
+  assemble:
+    name: "Assemble & Grade Ep${{ inputs.episode }} MP4"
+    needs: render
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout bundles
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Unpack episode source
+        env:
+          EP: ${{ inputs.episode }}
+        run: |
+          mkdir -p /tmp/claude-0/ep${EP}/frames${EP}
+          tar -xzf bundles/ep${EP}-src.tar.gz -C /tmp/claude-0/ep${EP}
+          rm -rf bundles
+
+      - name: Download all 20 shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: frames-ep${{ inputs.episode }}-shard-*
+          merge-multiple: true
+          path: /tmp/shards
+
+      - name: Extract frames and verify completeness
+        env:
+          EP: ${{ inputs.episode }}
+        run: |
+          set -e
+          for t in /tmp/shards/shard-*.tar; do
+            tar -xf "$t" -C /tmp/claude-0/ep${EP}/frames${EP}
+            rm -f "$t"
+          done
+          NF=$(python3 -c "import json; print(int(json.load(open('/tmp/claude-0/ep${EP}/audio/tl.json'))['total']*24))")
+          COUNT=$(ls /tmp/claude-0/ep${EP}/frames${EP}/f*.png | wc -l)
+          echo "Verified frames: $COUNT / $NF"
+          test "$COUNT" -eq "$NF"
+
+      - name: Install ffmpeg & Playwright overlay deps
+        env:
+          EP: ${{ inputs.episode }}
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          cd /tmp/claude-0/ep${EP}/comp
+          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund playwright@1
+          which google-chrome || which chromium-browser
+
+      - name: Grade, Composite Overlays, Mix Audio & Encode MP4
+        env:
+          EP: ${{ inputs.episode }}
+        run: |
+          set -e
+          export CHROME=$(which google-chrome || which chromium-browser)
+          bash /tmp/claude-0/ep${EP}/finish${EP}.sh
+          ls -lh /tmp/claude-0/ep${EP}/out/*.mp4
+
+      - name: Upload Final MP4 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Desa-Purwa-Rahayu-Ep${{ inputs.episode }}-Final
+          path: /tmp/claude-0/ep${{ inputs.episode }}/out/*.mp4
+          retention-days: 30
+
+      - name: Publish Final MP4 to GitHub Release
+        env:
+          EP: ${{ inputs.episode }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ep${EP}-final"
+          MP4=$(ls /tmp/claude-0/ep${EP}/out/*.mp4 | head -n 1)
+          gh release create "$TAG" "$MP4" \
+            --title "Desa Purwa Rahayu Episode ${EP} (Final Upgraded)" \
+            --notes "Rendered at 90% 16 samples with upgraded look-dev (skin SSS/pores, eye catchlights, woven cloth, AO, expressive micro-acting, filmic grading)." \
+            --clobber || gh release upload "$TAG" "$MP4" --clobber
