@@ -195,5 +195,5 @@ jobs:
           MP4=$(ls /tmp/claude-0/ep${EP}/out/*.mp4 | head -n 1)
           gh release create "$TAG" "$MP4" \
             --title "Desa Purwa Rahayu Episode ${EP} (Final Upgraded)" \
-            --notes "Rendered at 90% 16 samples with upgraded look-dev (skin SSS/pores, eye catchlights, woven cloth, AO, expressive micro-acting, filmic grading)." \
-            --clobber || gh release upload "$TAG" "$MP4" --clobber
+            --notes "Rendered at 90% 16 samples with upgraded look-dev (skin SSS/pores, eye catchlights, woven cloth, AO, clean motion, filmic grading)." \
+            || gh release upload "$TAG" "$MP4" --clobber
