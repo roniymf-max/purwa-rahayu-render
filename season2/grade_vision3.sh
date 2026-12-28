@@ -1,0 +1,3 @@
+# Kodak Vision3 Warm Cinematic Color Grading Filter (Teal Shadows + Warm Orange Highlights + Fine 35mm Film Grain)
+# Usage: source season2/grade_vision3.sh && ffmpeg ... -vf "scale=1080:1920:flags=lanczos,$GRADE_VISION3" ...
+GRADE_VISION3="colorbalance=rs=-0.018:gs=0.008:bs=0.026:rm=0.024:gm=0.008:bm=-0.018:rh=0.036:gh=0.014:bh=-0.024,eq=contrast=1.06:brightness=0.012:saturation=1.14:gamma=1.01,vignette=angle=PI/6.0,unsharp=5:5:0.35,noise=alls=3:allf=t+u"
