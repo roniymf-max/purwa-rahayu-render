@@ -74,7 +74,7 @@ def _apply_recipe(m, rec):
         if 'tint' in rec and rec.get('tint_k', 0) > 0:
             mx = nt.nodes.new('ShaderNodeMix')
             mx.data_type = 'RGBA'
-            mx.blend_type = 'MIX'
+            mx.blend_type = 'COLOR'
             mx.inputs['Factor'].default_value = rec['tint_k']
             mx.inputs['B'].default_value = (*rec['tint'], 1.0)
             nt.links.new(out_sock, mx.inputs['A'])
