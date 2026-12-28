@@ -1,0 +1,128 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Caveat;src:url(node_modules/@fontsource/caveat/files/caveat-latin-500-normal.woff2)}
+@font-face{font-family:Fredoka;font-weight:600;src:url(node_modules/@fontsource/fredoka/files/fredoka-latin-600-normal.woff2)}
+@font-face{font-family:Fredoka;font-weight:700;src:url(node_modules/@fontsource/fredoka/files/fredoka-latin-700-normal.woff2)}
+body{margin:0;background:#000}</style></head><body>
+<script type="module">
+// Season 2 Master Overlay Template — Opening Bumper (SEASON 2 badge) + Ending Card + Teaser
+const W = 1080, H = 1920, FPS = 24;
+const CFG = window.S2_CFG || {
+  ep: 19,
+  title1: 'Judul Episode',
+  title2: 'Season 2',
+  nextTeaser: 'Episode Berikutnya Segera Hadir',
+  clocks: { A: ['07:00', 0.2, 'PAGI, DESA PURWA RAHAYU'] },
+  labels: [],
+  refs: [],
+  keys: {}
+};
+const TLJ = await (await fetch('tl.json')).json();
+const LINES = TLJ.lines, DUR = TLJ.total;
+const SC = {}; TLJ.scenes.forEach(s => SC[s.name] = s);
+const LT = {}; LINES.forEach(l => LT[l.n] = l);
+const Ls = n => LT[n].start, Le = n => LT[n].start + LT[n].dur;
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ss = (a, b, t) => { const x = clamp((t - a) / (b - a)); return x * x * (3 - 2 * x); };
+const out = document.createElement('canvas'); out.width = W; out.height = H; document.body.appendChild(out); const g = out.getContext('2d');
+function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+
+function label(name, role, a) {
+  g.save(); g.globalAlpha = a; const x = 70 - (1 - a) * 40, y = 270;
+  g.font = '600 56px Fredoka, sans-serif'; const w1 = g.measureText(name).width; g.font = '600 38px Fredoka, sans-serif'; const w2 = g.measureText(role).width;
+  const w = Math.max(w1, w2) + 70; g.fillStyle = 'rgba(46,125,91,0.92)'; rr(x, y, w, 140, 24); g.fill(); g.fillStyle = '#F2C14E'; rr(x, y, 14, 140, 7); g.fill();
+  g.fillStyle = '#fff'; g.font = '600 56px Fredoka, sans-serif'; g.textBaseline = 'top'; g.fillText(name, x + 38, y + 18); g.fillStyle = '#F4F1EA'; g.font = '600 38px Fredoka, sans-serif'; g.fillText(role, x + 38, y + 86);
+  g.restore();
+}
+
+// Season 2 Opening Bumper (0.3s - 4.2s) with golden SEASON 2 pill + smooth scale-in
+function titleCardS2(t) {
+  const a = ss(0.3, 0.85, t) * (1 - ss(3.7, 4.3, t)); if (a <= 0) return;
+  const sc = 0.92 + 0.08 * ss(0.3, 1.0, t);
+  g.save(); g.globalAlpha = a; g.translate(W / 2, 620); g.scale(sc, sc); g.translate(-W / 2, -620);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  // Golden SEASON 2 pill
+  const pillW = 340, pillH = 62;
+  g.fillStyle = 'rgba(28,88,62,0.95)'; rr((W - pillW) / 2, 418, pillW, pillH, 31); g.fill();
+  g.strokeStyle = '#FFD23F'; g.lineWidth = 4; rr((W - pillW) / 2, 418, pillW, pillH, 31); g.stroke();
+  g.font = '700 32px Fredoka, sans-serif'; g.fillStyle = '#FFD23F';
+  g.fillText(`SEASON 2 · EPISODE ${CFG.ep}`, W / 2, 450);
+  // Series name
+  g.strokeStyle = 'rgba(32,20,8,0.88)'; g.font = '600 50px Fredoka, sans-serif'; g.lineWidth = 12;
+  g.strokeText('Desa Purwa Rahayu', W / 2, 526); g.fillStyle = '#ffffff'; g.fillText('Desa Purwa Rahayu', W / 2, 526);
+  // Big vibrant 2-line title
+  g.font = '700 112px Fredoka, sans-serif'; g.lineWidth = 18;
+  g.strokeText(CFG.title1, W / 2, 640); g.strokeText(CFG.title2, W / 2, 754);
+  const gr = g.createLinearGradient(0, 585, 0, 805); gr.addColorStop(0, '#FFF5CC'); gr.addColorStop(1, '#F2A93B');
+  g.fillStyle = gr; g.fillText(CFG.title1, W / 2, 640); g.fillText(CFG.title2, W / 2, 754);
+  g.restore();
+}
+
+// Season 2 Ending Card (last 2.6s)
+function endingCardS2(t) {
+  const a = ss(DUR - 2.6, DUR - 2.0, t) * (1 - ss(DUR - 0.5, DUR, t));
+  if (a <= 0) return;
+  g.save(); g.globalAlpha = a;
+  g.fillStyle = 'rgba(12,24,18,0.62)'; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '700 62px Fredoka, sans-serif'; g.fillStyle = '#FFF5CC';
+  g.fillText('Desa Purwa Rahayu', W / 2, 860);
+  g.font = '600 36px Fredoka, sans-serif'; g.fillStyle = '#FFD23F';
+  g.fillText('SEASON 2', W / 2, 930);
+  if (CFG.nextTeaser) {
+    g.font = '600 34px Fredoka, sans-serif';
+    const tw = Math.min(920, g.measureText(CFG.nextTeaser).width + 76);
+    g.fillStyle = 'rgba(46,125,91,0.95)'; rr((W - tw) / 2, 1005, tw, 76, 38); g.fill();
+    g.fillStyle = '#ffffff'; g.fillText(CFG.nextTeaser, W / 2, 1044);
+  }
+  g.font = '500 42px Caveat, sans-serif'; g.fillStyle = '#F4F1EA';
+  g.fillText('Ikuti kisah warga Purwa Rahayu selanjutnya...', W / 2, 1140);
+  g.restore();
+}
+
+function refBadge(text, a) {
+  if (a <= 0) return; g.save(); g.globalAlpha = a; g.font = '600 40px Fredoka, sans-serif'; const w = g.measureText(text).width + 60;
+  g.fillStyle = 'rgba(46,125,91,0.93)'; rr((W - w) / 2, 1200, w, 72, 36); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, W / 2, 1238); g.restore();
+}
+function chunks(text) { const w_ = text.split(' '); const o = []; let cur = []; for (const w of w_) { cur.push(w); if (cur.length >= 3 || /[.,!?:]$/.test(w)) { o.push(cur); cur = []; } } if (cur.length) o.push(cur); return o; }
+const norm = (w) => w.toLowerCase().replace(/[^a-z'\-]/g, '').replace(/-$/, '');
+const KEYN = {}; for (const k in CFG.keys) KEYN[k] = CFG.keys[k].map(norm);
+function caption(L, t) {
+  const text = L.text; const cs = chunks(text); const tot = text.length; let acc = 0, k = 0; const p = clamp((t - L.start) / L.dur) * tot;
+  for (k = 0; k < cs.length; k++) { acc += cs[k].join(' ').length + 1; if (p < acc) break; } k = Math.min(k, cs.length - 1);
+  const words = cs[k]; const keys = KEYN[L.n] || [];
+  g.save(); g.font = '700 74px Fredoka, sans-serif'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const up = words.map(w => w.toUpperCase()); const sp = 22; let widths = up.map(w => g.measureText(w).width); let total = widths.reduce((a, b) => a + b, 0) + sp * (up.length - 1);
+  if (total > 980) { const sc = 980 / total; g.font = `700 ${Math.floor(74 * sc)}px Fredoka, sans-serif`; widths = up.map(w => g.measureText(w).width); total = widths.reduce((a, b) => a + b, 0) + sp * (up.length - 1); }
+  let x = (W - total) / 2; const y = 1380;
+  up.forEach((w, j) => { const isKey = keys.includes(norm(words[j]));
+    g.lineWidth = 16; g.strokeStyle = '#111'; g.strokeText(w, x, y); g.fillStyle = isKey ? '#FFD23F' : '#ffffff'; g.fillText(w, x, y); x += widths[j] + sp; });
+  if (L.speaker === 'vo') { g.font = '600 34px Fredoka, sans-serif'; g.fillStyle = '#ddd'; g.textAlign = 'center'; g.fillText('(Agus bercerita)', W / 2, 1460); }
+  g.restore();
+}
+function clockBadge(t, id) {
+  const c = CFG.clocks[id]; if (!c) return; const [hh, mm] = c[0].split(':').map(Number); let mins = hh * 60 + mm + Math.floor((t - SC[id].start) * c[1]);
+  const txt = String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+  g.save(); g.font = '600 22px Fredoka, sans-serif'; const bw = Math.max(250, g.measureText(c[2]).width + 56); g.fillStyle = 'rgba(20,20,24,0.55)'; rr(36, 120, bw, 118, 22); g.fill();
+  g.fillStyle = '#fff'; g.font = '700 64px Fredoka, sans-serif'; g.textBaseline = 'top'; g.fillText(txt, 62, 128); g.font = '600 22px Fredoka, sans-serif'; g.fillStyle = '#ddd'; g.fillText(c[2], 64, 200); g.restore();
+}
+function fadeBlack(a) { if (a > 0) { g.fillStyle = `rgba(0,0,0,${Math.min(1, a)})`; g.fillRect(0, 0, W, H); } }
+const LABELS = CFG.labels.map(([n, a, b]) => [Math.max(Ls(n) + 0.2, 4.5), a, b]);
+window.frame = async (i, src) => {
+  const t = i / FPS;
+  const img = new Image(); img.src = src; await img.decode();
+  g.drawImage(img, 0, 0, W, H);
+  const sc = TLJ.scenes.find(s => t >= s.start && t < s.end) || TLJ.scenes[TLJ.scenes.length - 1];
+  titleCardS2(t);
+  for (const [t0, n, r] of LABELS) { const a = ss(t0, t0 + 0.25, t) * (1 - ss(t0 + 1.8, t0 + 2.1, t)); if (a > 0) label(n, r, a); }
+  for (const [n, txt, d] of CFG.refs) refBadge(txt, ss(Ls(n) + d, Ls(n) + d + 0.4, t) * (1 - ss(Le(n) + 0.3, Le(n) + 0.7, t)));
+  const L = LINES.find(l => t >= l.start && t < l.start + l.dur + 0.15);
+  if (L) caption(L, Math.min(t, L.start + L.dur - 0.01));
+  if (t > 4.4 && t < DUR - 2.8) clockBadge(t, sc.name);
+  endingCardS2(t);
+  fadeBlack(1 - ss(0, 0.45, t)); fadeBlack(ss(DUR - 0.5, DUR, t));
+  for (const s_ of TLJ.scenes.slice(1)) { const tb = s_.start; fadeBlack(Math.abs(t - tb) < 0.3 ? 1 - Math.abs(t - tb) / 0.3 : 0); }
+  return out.toDataURL('image/jpeg', 0.92);
+};
+await document.fonts.load('600 40px Fredoka'); await document.fonts.load('700 40px Fredoka'); await document.fonts.load('500 40px Caveat');
+window.__go = true; window.NF = Math.round(DUR * FPS);
+</script></body></html>
