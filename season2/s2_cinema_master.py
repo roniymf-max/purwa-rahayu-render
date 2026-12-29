@@ -11,9 +11,10 @@ from mathutils import Vector
 
 def configure_alexa65_anamorphic(cam_obj=None):
     """Configures Blender Cycles camera & render for ARRI Alexa 65 anamorphic 24fps film feel."""
+    import os
     sc = bpy.context.scene
-    # Natural 180-degree cinema shutter motion blur (0.5 frame at 24fps)
-    sc.render.use_motion_blur = True
+    # Opt-in Cycles motion blur (MBLUR=1 on >=32GB RAM); default off to prevent 16GB runner OOM with dense grass
+    sc.render.use_motion_blur = (os.environ.get('MBLUR') == '1')
     sc.render.motion_blur_shutter = 0.50
     sc.cycles.use_denoising = True
     sc.cycles.denoiser = 'OPENIMAGEDENOISE'
