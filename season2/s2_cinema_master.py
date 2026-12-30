@@ -41,39 +41,8 @@ def configure_alexa65_anamorphic(cam_obj=None):
         cam.data.dof.aperture_ratio = 1.65  # Classic anamorphic oval bokeh!
 
 def enable_bloom_and_halation():
-    """32-bit HDR Subtle Emissive Bloom + Warm Kodak Highlight Halation (Blender 5.3 Compositor)."""
-    sc = bpy.context.scene
-    try:
-        ng = bpy.data.node_groups.new('S2AlexaComp', 'CompositorNodeTree')
-        sc.compositing_node_group = ng
-        sc.render.use_compositing = True
-        rl = ng.nodes.new('CompositorNodeRLayers')
-
-        # 1. Subtle Emissive Bloom
-        g_bloom = ng.nodes.new('CompositorNodeGlare')
-        if 'Type' in g_bloom.inputs: g_bloom.inputs['Type'].default_value = 'Bloom'
-        if 'Quality' in g_bloom.inputs: g_bloom.inputs['Quality'].default_value = 'High'
-        if 'Threshold' in g_bloom.inputs: g_bloom.inputs['Threshold'].default_value = 1.30
-        if 'Strength' in g_bloom.inputs: g_bloom.inputs['Strength'].default_value = 0.24
-        if 'Size' in g_bloom.inputs: g_bloom.inputs['Size'].default_value = 0.68
-
-        # 2. Subtle Warm Kodak Highlight Halation
-        g_hal = ng.nodes.new('CompositorNodeGlare')
-        if 'Type' in g_hal.inputs: g_hal.inputs['Type'].default_value = 'Fog Glow'
-        if 'Quality' in g_hal.inputs: g_hal.inputs['Quality'].default_value = 'High'
-        if 'Threshold' in g_hal.inputs: g_hal.inputs['Threshold'].default_value = 2.20
-        if 'Strength' in g_hal.inputs: g_hal.inputs['Strength'].default_value = 0.14
-        if 'Size' in g_hal.inputs: g_hal.inputs['Size'].default_value = 0.55
-        if 'Tint' in g_hal.inputs: g_hal.inputs['Tint'].default_value = (1.0, 0.48, 0.26, 1.0)
-
-        out = ng.nodes.new('NodeGroupOutput')
-        ng.interface.new_socket(name='Image', in_out='OUTPUT', socket_type='NodeSocketColor')
-        ng.links.new(rl.outputs['Image'], g_bloom.inputs['Image'])
-        ng.links.new(g_bloom.outputs['Image'], g_hal.inputs['Image'])
-        ng.links.new(g_hal.outputs['Image'], out.inputs['Image'])
-        print('S2_ALEXA_BLOOM_HALATION_ENABLED', flush=True)
-    except Exception as e:
-        print('S2_ALEXA_COMP_SKIP:', e, flush=True)
+    """Disabled in Blender headless (avoids GPU/Vulkan compositor segfault on GitHub runners); Bloom+Halation applied cleanly in FFmpeg."""
+    bpy.context.scene.render.use_compositing = False
 
 def add_surface_imperfections():
     """Adds procedural PBR roughness breakup (dust/wear) & Fresnel reflection depth to village materials."""
