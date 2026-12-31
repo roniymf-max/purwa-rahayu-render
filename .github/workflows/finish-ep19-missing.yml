@@ -1,0 +1,175 @@
+name: Finish Missing 10 Shards for Ep19 (20 Half-Shards)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  render_missing:
+    name: "Ep19 half-shard ${{ matrix.part.shard }}-${{ matrix.part.half }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - { shard: 11, half: 0 }
+          - { shard: 11, half: 1 }
+          - { shard: 21, half: 0 }
+          - { shard: 21, half: 1 }
+          - { shard: 22, half: 0 }
+          - { shard: 22, half: 1 }
+          - { shard: 25, half: 0 }
+          - { shard: 25, half: 1 }
+          - { shard: 30, half: 0 }
+          - { shard: 30, half: 1 }
+          - { shard: 31, half: 0 }
+          - { shard: 31, half: 1 }
+          - { shard: 33, half: 0 }
+          - { shard: 33, half: 1 }
+          - { shard: 34, half: 0 }
+          - { shard: 34, half: 1 }
+          - { shard: 36, half: 0 }
+          - { shard: 36, half: 1 }
+          - { shard: 38, half: 0 }
+          - { shard: 38, half: 1 }
+    steps:
+      - name: Checkout bundles
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install uv + Python 3.13 + bpy 5.3.0
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          export PATH="$HOME/.local/bin:$PATH"
+          uv venv --python 3.13 /tmp/bpy-venv
+          uv pip install --python /tmp/bpy-venv/bin/python bpy==5.3.0 numpy pillow soundfile
+
+      - name: Unpack Ep19 workspace
+        run: |
+          mkdir -p /tmp/claude-0/ep19
+          tar -xzf bundles/ep19-src.tar.gz -C /tmp/claude-0/ep19
+          cat bundles/assets-blend.tar.gz.part_* | tar -xz -C /tmp/claude-0/ep19
+          rm -rf bundles
+
+      - name: Render half-shard (~50 frames, 100% 24 samples Grass 160)
+        env:
+          SHARD: ${{ matrix.part.shard }}
+          HALF: ${{ matrix.part.half }}
+        run: |
+          set -e
+          cd /tmp/claude-0/ep19
+          D=/tmp/claude-0/ep19/frames19
+          mkdir -p "$D"
+          NF=$(/tmp/bpy-venv/bin/python -c "import json; print(int(json.load(open('audio/tl.json'))['total']*24))")
+          read A B <<< $(/tmp/bpy-venv/bin/python -c "
+          nf, s, h = $NF, $SHARD, $HALF
+          chunk = (nf + 39) // 40
+          sa = s * chunk
+          sb = min(nf, (s + 1) * chunk)
+          mid = (sa + sb) // 2
+          print((sa, mid) if h == 0 else (mid, sb))
+          " | tr -d '(),')
+          echo "=== Ep19 shard ${SHARD} half ${HALF}: frames ${A}..$((B-1)) ==="
+          for attempt in $(seq 1 15); do
+            L=$(/tmp/bpy-venv/bin/python -c "
+          import os
+          s = {int(f[1:6]) for f in os.listdir('$D') if f.endswith('.png') and 'tmp' not in f}
+          m = [i for i in range($A, $B) if i not in s]
+          print(','.join(map(str, m[:30])) or 'DONE')
+          ")
+            if [ "$L" = "DONE" ]; then break; fi
+            ADAPT=0.03 BOUNCES=5 FIX=1 FPS=24 THREADS=4 GRASS=160 \
+              /tmp/bpy-venv/bin/python ep19.py -- "$D" "list:${L}" 24 100 2>&1 \
+              | grep --line-buffered -E "FRAME|Error|Traceback" || true
+          done
+          COUNT=$(ls "$D"/f*.png 2>/dev/null | wc -l)
+          EXPECTED=$((B - A))
+          echo "Rendered $COUNT / $EXPECTED frames"
+          test "$COUNT" -eq "$EXPECTED"
+
+      - name: Pack half-shard
+        env:
+          SHARD: ${{ matrix.part.shard }}
+          HALF: ${{ matrix.part.half }}
+        run: |
+          mkdir -p /tmp/shard-out
+          tar -cf /tmp/shard-out/half-${SHARD}-${HALF}.tar -C /tmp/claude-0/ep19/frames19 .
+
+      - name: Upload half-shard artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames-ep19-half-${{ matrix.part.shard }}-${{ matrix.part.half }}
+          path: /tmp/shard-out/half-${{ matrix.part.shard }}-${{ matrix.part.half }}.tar
+          retention-days: 7
+
+  assemble:
+    name: "Assemble & Grade Ep19 Final MP4"
+    needs: render_missing
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout bundles
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Unpack Ep19 source
+        run: |
+          mkdir -p /tmp/claude-0/ep19/frames19
+          tar -xzf bundles/ep19-src.tar.gz -C /tmp/claude-0/ep19
+          rm -rf bundles
+
+      - name: Download 30 completed shards from run 52741742761
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/shards30
+          gh run download 52741742761 -R roniymf-max/purwa-rahayu-render -D /tmp/shards30
+
+      - name: Download 20 new half-shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: frames-ep19-half-*
+          merge-multiple: true
+          path: /tmp/shards20
+
+      - name: Extract all frames & verify completeness
+        run: |
+          set -e
+          for t in $(find /tmp/shards30 /tmp/shards20 -name '*.tar'); do
+            tar -xf "$t" -C /tmp/claude-0/ep19/frames19
+            rm -f "$t"
+          done
+          NF=$(python3 -c "import json; print(int(json.load(open('/tmp/claude-0/ep19/audio/tl.json'))['total']*24))")
+          COUNT=$(ls /tmp/claude-0/ep19/frames19/f*.png | wc -l)
+          echo "Verified frames: $COUNT / $NF"
+          test "$COUNT" -eq "$NF"
+
+      - name: Install ffmpeg & Playwright
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          cd /tmp/claude-0/ep19/comp
+          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund playwright@1
+
+      - name: Grade (Bloom + Kodak Vision3), Composite Season 2 Overlay & Encode MP4
+        run: |
+          set -e
+          export CHROME=$(which google-chrome || which chromium-browser)
+          bash /tmp/claude-0/ep19/finish19.sh
+          ls -lh /tmp/claude-0/ep19/out/*.mp4
+
+      - name: Publish Ep19 Final MP4 to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          MP4=$(ls /tmp/claude-0/ep19/out/*.mp4 | head -n 1)
+          gh release create ep19-final "$MP4" \
+            --title "Desa Purwa Rahayu Season 2 Episode 1 (Ep19: Pamer di Medsos)" \
+            --notes "100% 1080x1920, 24 samples, Grass 160, ARRI Alexa 65 anamorphic bokeh, planar reflections, volumetric fog, air particles, FFmpeg Bloom+Halation & Kodak Vision3 grade." \
+            || gh release upload ep19-final "$MP4" --clobber
