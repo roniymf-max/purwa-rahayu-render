@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       episode:
-        description: "Episode number (15, 16, 17, 18, or 19)"
+        description: "Episode number (15, 16, 17, 18, 19, or 20)"
         required: true
-        default: "19"
+        default: "20"
         type: choice
         options:
           - "15"
@@ -14,6 +14,7 @@ on:
           - "17"
           - "18"
           - "19"
+          - "20"
       samples:
         description: "Cycles samples (default 16)"
         required: true
