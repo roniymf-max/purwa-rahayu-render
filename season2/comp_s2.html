@@ -118,8 +118,7 @@ window.frame = async (i, src) => {
   const L = LINES.find(l => t >= l.start && t < l.start + l.dur + 0.15);
   if (L) caption(L, Math.min(t, L.start + L.dur - 0.01));
   if (t > 4.4 && t < DUR - 2.8) clockBadge(t, sc.name);
-  endingCardS2(t);
-  fadeBlack(1 - ss(0, 0.45, t)); fadeBlack(ss(DUR - 0.5, DUR, t));
+  fadeBlack(1 - ss(0, 0.45, t)); fadeBlack(ss(DUR - 0.6, DUR, t));
   for (const s_ of TLJ.scenes.slice(1)) { const tb = s_.start; fadeBlack(Math.abs(t - tb) < 0.3 ? 1 - Math.abs(t - tb) / 0.3 : 0); }
   return out.toDataURL('image/jpeg', 0.92);
 };
